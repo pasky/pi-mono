@@ -7,9 +7,12 @@
 - Extension packages can now show their changelog after an update. Pi reads `pi.changelogPath` from the package's `package.json`, or `CHANGELOG.md` in the package root, and on the next fresh launch shows entries newer than the last seen version under "Extension Updates". The `collapseChangelog` setting condenses this to one line per package ([#5958](https://github.com/earendil-works/pi/issues/5958), [#8790](https://github.com/earendil-works/pi/pull/8790))
 - `pi.exec()` accepts a `maxBuffer` option that limits stdout and stderr combined, and its result has a `truncated` field that is true when output exceeded the limit ([#11360](https://github.com/earendil-works/pi/issues/11360))
 - Device-code login (for example GitHub Copilot) now opens the verification page and copies the code when you press Enter. Providers can turn either action off with `openBrowserOnConfirm: false` or `copyCodeOnConfirm: false` ([#9282](https://github.com/earendil-works/pi/issues/9282), [#9301](https://github.com/earendil-works/pi/pull/9301))
+- Added inline image rendering under tmux via sixel when tmux reports sixel support, in both regular and fullscreen TUI modes; `terminal.images`/`PI_IMAGE_PROTOCOL` accept `sixel` as an override.
+- Added a scroll position indicator at the right end of the fullscreen footer, shown only while the transcript is scrolled back.
 
 ### Changed
 
+- Changed fullscreen mode to no longer capture mouse events, so terminal-native selection, scrolling, and link handling stay available.
 - `pi update` for installs from the pi.dev installer no longer passes `--min-release-age=0` to `npm ci`. The release lockfile pins every package, so the flag had no effect, and security scanners that block it stopped the update ([#11262](https://github.com/earendil-works/pi/issues/11262))
 - `/model` and `/scoped-models` now show a model's name next to its ID when the name adds words the ID lacks, such as a renamed `models.json` override ([#5916](https://github.com/earendil-works/pi/issues/5916), [#11347](https://github.com/earendil-works/pi/pull/11347))
 
@@ -779,15 +782,6 @@
 - Fixed the write tool reporting UTF-16 code-unit counts as byte counts by removing the misleading count ([#8979](https://github.com/earendil-works/pi/issues/8979)).
 - Fixed proxied plain-HTTP provider requests hanging after a tool call by tunneling them with CONNECT ([#8134](https://github.com/earendil-works/pi/issues/8134)).
 - Fixed RPC `abort` reporting success without cancelling an in-progress manual compaction ([#8920](https://github.com/earendil-works/pi/issues/8920)).
-
-### Added
-
-- Added inline image rendering under tmux via sixel when tmux reports sixel support, in both regular and fullscreen TUI modes; `terminal.images`/`PI_IMAGE_PROTOCOL` accept `sixel` as an override.
-- Added a scroll position indicator at the right end of the fullscreen footer, shown only while the transcript is scrolled back.
-
-### Changed
-
-- Changed fullscreen mode to no longer capture mouse events, so terminal-native selection, scrolling, and link handling stay available.
 
 ## [0.84.4] - 2026-08-28
 

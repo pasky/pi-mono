@@ -7,6 +7,8 @@
 - Added `replaceControlCharacters()` to replace runs of C0 and C1 control characters with a space
 - Added `Component.capturesViewportInput`. While a component that sets it has focus, `TuiAltScreen` sends viewport keys such as PageUp/PageDown to it instead of scrolling the transcript, as it already does for focused overlays. `SelectList`, `SettingsList`, and `Editor` with open autocomplete set it ([#7629](https://github.com/earendil-works/pi/issues/7629), based on [#7680](https://github.com/earendil-works/pi/pull/7680) by [@muyiyr](https://github.com/muyiyr))
 - Added `getSelectPageIndex()` to compute the selection after a `tui.select.pageUp` or `tui.select.pageDown` key ([#7629](https://github.com/earendil-works/pi/issues/7629), based on [#7680](https://github.com/earendil-works/pi/pull/7680) by [@muyiyr](https://github.com/muyiyr))
+- Added inline image support under tmux via a built-in sixel encoder, enabled when tmux reports sixel in `client_termfeatures`; `PI_IMAGE_PROTOCOL` accepts `sixel` as an override. The alternate-screen renderer shows sixel images too, blanking blocks clipped at the viewport top instead of letting them paint over unrelated rows.
+- Added `ScrollView.contentHeight` and `ScrollView.maxScrollTop` getters for scroll position reporting.
 
 ### Fixed
 
@@ -189,11 +191,6 @@
 - Fixed drag selection continuing over an editor.
 - Fixed terminal startup under restricted seccomp policies that reject the `SIGWINCH` self-signal ([#8898](https://github.com/earendil-works/pi/pull/8898) by [@bartlomiejkida](https://github.com/bartlomiejkida)).
 - Fixed Zed terminal image capability detection ([#8828](https://github.com/earendil-works/pi/pull/8828) by [@Perlence](https://github.com/Perlence)).
-
-### Added
-
-- Added inline image support under tmux via a built-in sixel encoder, enabled when tmux reports sixel in `client_termfeatures`; `PI_IMAGE_PROTOCOL` accepts `sixel` as an override. The alternate-screen renderer shows sixel images too, blanking blocks clipped at the viewport top instead of letting them paint over unrelated rows.
-- Added `ScrollView.contentHeight` and `ScrollView.maxScrollTop` getters for scroll position reporting.
 
 ## [0.84.4] - 2026-08-28
 
