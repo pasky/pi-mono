@@ -1199,7 +1199,7 @@ export class SettingsManager {
 		const terminal = this.settings.terminal;
 		const images = terminal?.images;
 		return {
-			...(images === "kitty" || images === "iterm2" || images === "sixel"
+			...(images === "kitty" || images === "kitty-placeholders" || images === "iterm2" || images === "sixel"
 				? { images }
 				: images === false
 					? { images: null }

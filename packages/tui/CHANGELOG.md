@@ -9,6 +9,7 @@
 - Added `getSelectPageIndex()` to compute the selection after a `tui.select.pageUp` or `tui.select.pageDown` key ([#7629](https://github.com/earendil-works/pi/issues/7629), based on [#7680](https://github.com/earendil-works/pi/pull/7680) by [@muyiyr](https://github.com/muyiyr))
 - Added inline image support under tmux via a built-in sixel encoder, enabled when tmux reports sixel in `client_termfeatures`; `PI_IMAGE_PROTOCOL` accepts `sixel` as an override. The alternate-screen renderer shows sixel images too, blanking blocks clipped at the viewport top instead of letting them paint over unrelated rows.
 - Added `ScrollView.contentHeight` and `ScrollView.maxScrollTop` getters for scroll position reporting.
+- Added the `kitty-placeholders` image protocol: Kitty graphics with Unicode placeholders. Under tmux it is preferred over sixel when the outer terminal is kitty 0.28+, Ghostty, or iTerm2 3.7.3+, the client reports `RGB`, and `allow-passthrough` is on. Each image is uploaded once through tmux passthrough and drawn by text cells, so it scrolls, stays in tmux scrollback, and redraws without being resent. Uploads are resent when a resize reveals that a different tmux client is attached.
 
 ### Fixed
 

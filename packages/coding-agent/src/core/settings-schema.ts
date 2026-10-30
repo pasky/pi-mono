@@ -100,6 +100,7 @@ const TerminalSettingsSchema = Type.Object({
 	images: Type.Optional(
 		Type.Union([
 			Type.Literal("kitty"),
+			Type.Literal("kitty-placeholders"),
 			Type.Literal("iterm2"),
 			Type.Literal("sixel"),
 			Type.Literal("auto"),

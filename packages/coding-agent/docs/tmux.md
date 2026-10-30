@@ -53,3 +53,25 @@ set -g extended-keys on
 Pi supports the xterm `modifyOtherKeys` format used by these versions. Restart tmux and repeat the verification steps.
 
 For older versions, upgrade tmux or use Pi outside tmux rather than relying on modified Enter shortcuts.
+
+## Show inline images
+
+Pi picks an image protocol from what tmux reports about the attached terminal:
+
+- **Kitty Unicode placeholders** when the outer terminal is kitty 0.28 or newer, Ghostty, or iTerm2 3.7.3 or newer, tmux reports `RGB` for the client, and passthrough is allowed. Pi uploads each image once through tmux passthrough, then draws it with text cells, so images scroll, stay in the scrollback, and redraw without being sent again. Allow passthrough with:
+
+  ```tmux
+  set -g allow-passthrough on
+  ```
+
+- **Sixel** otherwise, when tmux was built with sixel support and reports `sixel` for the client. tmux sends the whole image again on every redraw, which is slow over SSH.
+
+An image uploaded with placeholders lives in the terminal that was attached at the time. When you reattach from a terminal with a different size, Pi uploads its images again. After a reattach at the same size, earlier images show as blank cells until the next resize of the terminal.
+
+Check what tmux reports with:
+
+```bash
+tmux display-message -p '#{client_termtype} #{client_termfeatures} #{allow-passthrough}'
+```
+
+Override detection with `PI_IMAGE_PROTOCOL=kitty-placeholders`, `sixel`, or `none`.

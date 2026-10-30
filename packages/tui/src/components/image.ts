@@ -1,3 +1,4 @@
+import { allocateKittyPlaceholderImageId } from "../kitty-placeholders.ts";
 import {
 	allocateImageId,
 	getCapabilities,
@@ -104,7 +105,8 @@ export class Image implements Component {
 		let data: string | null = this.base64Data;
 		let dimensions = this.dimensions;
 		// Kitty and the sixel encoder only accept PNG payloads.
-		if ((caps.images === "kitty" || caps.images === "sixel") && this.mimeType !== "image/png") {
+		const needsPng = caps.images === "kitty" || caps.images === "kitty-placeholders" || caps.images === "sixel";
+		if (needsPng && this.mimeType !== "image/png") {
 			this.pngData ??= toPng(this.base64Data, this.mimeType) ?? undefined;
 			data = this.pngData ?? null;
 			// Conversion may apply EXIF rotation, so prefer the PNG's own dimensions.
@@ -115,6 +117,8 @@ export class Image implements Component {
 		if (caps.images && data) {
 			if (caps.images === "kitty" && this.imageId === undefined) {
 				this.imageId = allocateImageId();
+			} else if (caps.images === "kitty-placeholders" && this.imageId === undefined) {
+				this.imageId = allocateKittyPlaceholderImageId();
 			}
 			const result = renderImage(data, dimensions, {
 				maxWidthCells: maxWidth,
@@ -129,7 +133,10 @@ export class Image implements Component {
 					this.imageId = result.imageId;
 				}
 
-				if (caps.images === "sixel") {
+				if (result.lines) {
+					// Kitty placeholders: the image is drawn by ordinary text cells.
+					lines = result.lines;
+				} else if (caps.images === "sixel") {
 					// tmux draws sixel downward from the cursor and leaves the
 					// cursor on the row below the image, and it frees the image
 					// as soon as anything writes to a row it covers. So: emit the

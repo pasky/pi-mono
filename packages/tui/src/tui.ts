@@ -4,6 +4,7 @@
 
 import { performance } from "node:perf_hooks";
 import { isKeyRelease, matchesKey } from "./keys.ts";
+import { takePendingKittyPlaceholderUploads } from "./kitty-placeholders.ts";
 import type { Terminal } from "./terminal.ts";
 import {
 	parseOscColorResponse,
@@ -12,7 +13,12 @@ import {
 	type TerminalColorScheme,
 	type TerminalColors,
 } from "./terminal-colors.ts";
-import { getCapabilities, isImageLine, setCellDimensions } from "./terminal-image.ts";
+import {
+	getCapabilities,
+	isImageLine,
+	refreshKittyPlaceholderUploadsForTmuxClient,
+	setCellDimensions,
+} from "./terminal-image.ts";
 import { extractSegments, normalizeTerminalOutput, sliceByColumn, sliceWithWidth, visibleWidth } from "./utils.ts";
 
 /**
@@ -960,7 +966,11 @@ export abstract class TuiBase extends Container implements TUI {
 		this.beforeTerminalStart();
 		this.terminal.start(
 			(data) => this.handleTerminalInput(data),
-			() => this.requestRender(),
+			() => {
+				// A reattach from another terminal resizes; that terminal has none of the images uploaded so far.
+				refreshKittyPlaceholderUploadsForTmuxClient();
+				this.requestRender();
+			},
 		);
 		this.afterTerminalStart();
 		this.terminal.hideCursor();
@@ -1020,6 +1030,27 @@ export abstract class TuiBase extends Container implements TUI {
 		this.terminal.showCursor();
 		this.terminal.stop();
 		this.afterTerminalStop(options);
+		// The alternate screen's exit dump can render images that were never on screen.
+		this.flushImageUploads();
+	}
+
+	/**
+	 * Kitty placeholder uploads queued by images rendered since the last call. Screens write them before
+	 * the frame text: iTerm2 does not redraw placeholder cells that arrived before their image.
+	 */
+	protected takeImageUploads(): string {
+		return takePendingKittyPlaceholderUploads();
+	}
+
+	/** Render a frame, then send any uploads the frame did not write itself. */
+	private renderFrame(): void {
+		this.doRender();
+		this.flushImageUploads();
+	}
+
+	private flushImageUploads(): void {
+		const uploads = this.takeImageUploads();
+		if (uploads) this.terminal.write(uploads);
 	}
 
 	renderNow(force = false): void {
@@ -1027,7 +1058,7 @@ export abstract class TuiBase extends Container implements TUI {
 		this.renderRequested = false;
 		this.cancelRenderTimer();
 		this.lastRenderAt = performance.now();
-		this.doRender();
+		this.renderFrame();
 	}
 
 	requestRender(force = false): void {
@@ -1054,7 +1085,7 @@ export abstract class TuiBase extends Container implements TUI {
 			this.cancelRenderTimer();
 			this.renderRequested = false;
 			this.lastRenderAt = performance.now();
-			this.doRender();
+			this.renderFrame();
 		});
 	}
 
@@ -1077,7 +1108,7 @@ export abstract class TuiBase extends Container implements TUI {
 			}
 			this.renderRequested = false;
 			this.lastRenderAt = performance.now();
-			this.doRender();
+			this.renderFrame();
 			if (this.renderRequested) {
 				this.scheduleRender();
 			}

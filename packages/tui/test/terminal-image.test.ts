@@ -288,6 +288,7 @@ describe("detectCapabilities", () => {
 			const caps = detectCapabilities(
 				() => true,
 				() => false,
+				() => false,
 			);
 			assert.strictEqual(caps.hyperlinks, true);
 			assert.strictEqual(caps.images, null);
@@ -297,6 +298,7 @@ describe("detectCapabilities", () => {
 	it("disables hyperlinks under tmux when the client does not forward them", () => {
 		withEnv({ TMUX: "/tmp/tmux-1000/default,1234,0", TERM_PROGRAM: "ghostty" }, () => {
 			const caps = detectCapabilities(
+				() => false,
 				() => false,
 				() => false,
 			);
@@ -310,17 +312,20 @@ describe("detectCapabilities", () => {
 			const caps = detectCapabilities(
 				() => true,
 				() => true,
+				() => false,
 			);
 			assert.strictEqual(caps.images, "sixel");
 		});
 	});
 
 	it("keeps images disabled under tmux without sixel support", () => {
-		// The kitty/iTerm2 protocols must never be used under tmux: tmux does not
+		// Plain kitty/iTerm2 placements must never be used under tmux: tmux does not
 		// understand them, so the image ends up in a layer the TUI cannot erase.
+		// (Kitty placeholders are text cells, so tmux handles them; not supported here.)
 		withEnv({ TMUX: "/tmp/tmux-1000/default,1234,0", TERM_PROGRAM: "iterm.app" }, () => {
 			const caps = detectCapabilities(
 				() => true,
+				() => false,
 				() => false,
 			);
 			assert.strictEqual(caps.images, null);
@@ -332,11 +337,13 @@ describe("detectCapabilities", () => {
 			const caps = detectCapabilities(
 				() => true,
 				() => false,
+				() => false,
 			);
 			assert.strictEqual(caps.hyperlinks, true);
 			assert.strictEqual(caps.images, null);
 
 			const caps2 = detectCapabilities(
+				() => false,
 				() => false,
 				() => false,
 			);

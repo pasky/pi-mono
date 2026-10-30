@@ -9,6 +9,7 @@
 - Device-code login (for example GitHub Copilot) now opens the verification page and copies the code when you press Enter. Providers can turn either action off with `openBrowserOnConfirm: false` or `copyCodeOnConfirm: false` ([#9282](https://github.com/earendil-works/pi/issues/9282), [#9301](https://github.com/earendil-works/pi/pull/9301))
 - Added inline image rendering under tmux via sixel when tmux reports sixel support, in both regular and fullscreen TUI modes; `terminal.images`/`PI_IMAGE_PROTOCOL` accept `sixel` as an override.
 - Added a scroll position indicator at the right end of the fullscreen footer, shown only while the transcript is scrolled back.
+- Added inline images under tmux via Kitty Unicode placeholders for kitty 0.28+, Ghostty, and iTerm2 3.7.3+ with `allow-passthrough on`. Images are sent once instead of on every tmux redraw as with sixel; `terminal.images`/`PI_IMAGE_PROTOCOL` accept `kitty-placeholders`. See [Run Pi in tmux](docs/tmux.md#show-inline-images).
 
 ### Changed
 
