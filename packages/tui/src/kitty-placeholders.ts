@@ -107,7 +107,8 @@ interface PlaceholderUpload {
  * Uploads are retained so they can be resent when another terminal attaches (its image store starts
  * empty), bounded by total sequence length; the least recently rendered ones are dropped first.
  */
-const MAX_RETAINED_UPLOAD_CHARS = 64 * 1024 * 1024;
+const DEFAULT_MAX_RETAINED_UPLOAD_CHARS = 64 * 1024 * 1024;
+let maxRetainedUploadChars = DEFAULT_MAX_RETAINED_UPLOAD_CHARS;
 const uploads = new Map<number, PlaceholderUpload>();
 const pendingUploads = new Set<number>();
 let retainedUploadChars = 0;
@@ -136,12 +137,18 @@ export function registerKittyPlaceholderUpload(
 	uploads.set(options.imageId, { data: base64Data, columns: options.columns, rows: options.rows, sequence });
 	retainedUploadChars += sequence.length;
 	pendingUploads.add(options.imageId);
+	// Evict only uploads already sent: an unsent one is referenced by placeholder text already rendered,
+	// and its Image caches those lines, so it would never be registered again.
 	for (const [imageId, upload] of uploads) {
-		if (retainedUploadChars <= MAX_RETAINED_UPLOAD_CHARS || imageId === options.imageId) break;
+		if (retainedUploadChars <= maxRetainedUploadChars) break;
+		if (pendingUploads.has(imageId)) continue;
 		uploads.delete(imageId);
-		pendingUploads.delete(imageId);
 		retainedUploadChars -= upload.sequence.length;
 	}
+}
+
+export function hasPendingKittyPlaceholderUploads(): boolean {
+	return pendingUploads.size > 0;
 }
 
 /** Return the queued uploads as one terminal write, and clear the queue. */
@@ -158,9 +165,10 @@ export function requeueKittyPlaceholderUploads(): boolean {
 	return uploads.size > 0;
 }
 
-/** Forget all uploads. For tests. */
-export function resetKittyPlaceholderUploads(): void {
+/** Forget all uploads, optionally changing the retention limit. For tests. */
+export function resetKittyPlaceholderUploads(options: { maxRetainedChars?: number } = {}): void {
 	uploads.clear();
 	pendingUploads.clear();
 	retainedUploadChars = 0;
+	maxRetainedUploadChars = options.maxRetainedChars ?? DEFAULT_MAX_RETAINED_UPLOAD_CHARS;
 }

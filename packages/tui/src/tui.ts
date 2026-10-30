@@ -4,7 +4,7 @@
 
 import { performance } from "node:perf_hooks";
 import { isKeyRelease, matchesKey } from "./keys.ts";
-import { takePendingKittyPlaceholderUploads } from "./kitty-placeholders.ts";
+import { hasPendingKittyPlaceholderUploads, takePendingKittyPlaceholderUploads } from "./kitty-placeholders.ts";
 import type { Terminal } from "./terminal.ts";
 import {
 	parseOscColorResponse,
@@ -14,8 +14,10 @@ import {
 	type TerminalColors,
 } from "./terminal-colors.ts";
 import {
+	canSendKittyPlaceholderUploads,
 	getCapabilities,
 	isImageLine,
+	redrawTmuxClients,
 	refreshKittyPlaceholderUploadsForTmuxClient,
 	setCellDimensions,
 } from "./terminal-image.ts";
@@ -528,6 +530,8 @@ export abstract class TuiBase extends Container implements TUI {
 	private renderTimer: NodeJS.Timeout | undefined;
 	private lastRenderAt = 0;
 	private static readonly MIN_RENDER_INTERVAL_MS = 16;
+	private static readonly IMAGE_UPLOAD_RETRY_MS = 500;
+	private imageUploadRetryTimer: NodeJS.Timeout | undefined;
 	private showHardwareCursor = false;
 	private clearOnShrink = false;
 	protected fullRedrawCount = 0;
@@ -1023,6 +1027,10 @@ export abstract class TuiBase extends Container implements TUI {
 		this.stopped = true;
 		process.off("exit", this.exitRestoreHandler);
 		this.cancelRenderTimer();
+		if (this.imageUploadRetryTimer) {
+			clearTimeout(this.imageUploadRetryTimer);
+			this.imageUploadRetryTimer = undefined;
+		}
 		if (this.terminalColorSchemeNotificationsEnabled) {
 			this.terminal.write("\x1b[?2031l");
 		}
@@ -1039,7 +1047,32 @@ export abstract class TuiBase extends Container implements TUI {
 	 * the frame text: iTerm2 does not redraw placeholder cells that arrived before their image.
 	 */
 	protected takeImageUploads(): string {
+		// While a retry is scheduled the pane was hidden; leave the uploads to it rather than asking tmux every frame.
+		if (!hasPendingKittyPlaceholderUploads() || this.imageUploadRetryTimer) return "";
+		if (!canSendKittyPlaceholderUploads()) {
+			this.scheduleImageUploadRetry();
+			return "";
+		}
 		return takePendingKittyPlaceholderUploads();
+	}
+
+	/**
+	 * Poll until a hidden tmux pane is visible again, then send the deferred uploads. No render is needed
+	 * for that, and an idle TUI would not render, so this does not wait for one.
+	 */
+	private scheduleImageUploadRetry(): void {
+		if (this.imageUploadRetryTimer || this.stopped) return;
+		this.imageUploadRetryTimer = setTimeout(() => {
+			this.imageUploadRetryTimer = undefined;
+			if (this.stopped || !hasPendingKittyPlaceholderUploads()) return;
+			if (!canSendKittyPlaceholderUploads()) {
+				this.scheduleImageUploadRetry();
+				return;
+			}
+			this.terminal.write(takePendingKittyPlaceholderUploads());
+			redrawTmuxClients();
+		}, TuiBase.IMAGE_UPLOAD_RETRY_MS);
+		this.imageUploadRetryTimer.unref?.();
 	}
 
 	/** Render a frame, then send any uploads the frame did not write itself. */

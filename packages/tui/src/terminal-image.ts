@@ -109,6 +109,48 @@ function isUnderTmux(): boolean {
 	return Boolean(process.env.TMUX) || (process.env.TERM?.toLowerCase() ?? "").startsWith("tmux");
 }
 
+function runTmux(args: string): string | undefined {
+	try {
+		return execSync(`tmux ${args}`, { encoding: "utf8", timeout: 250, stdio: ["ignore", "pipe", "ignore"] });
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Whether Kitty placeholder uploads written now reach the terminal. With `allow-passthrough on` (rather
+ * than `all`), tmux forwards passthrough only to clients currently showing the pane and silently drops
+ * it otherwise, e.g. while pi works in a background window. On any error assumes the pane is visible.
+ */
+export function canSendKittyPlaceholderUploads(): boolean {
+	if (!isUnderTmux() || probeTmuxClientInfo().passthrough === "all") return true;
+	const pane = process.env.TMUX_PANE;
+	const output = runTmux(
+		`display-message -p ${pane ? `-t '${pane}' ` : ""}'#{window_active_clients},#{window_zoomed_flag},#{pane_active}'`,
+	);
+	const [clients, zoomed, active] = (output ?? "").trim().split(",");
+	if (!clients) return true;
+	return Number(clients) > 0 && (zoomed !== "1" || active === "1");
+}
+
+/**
+ * Make tmux redraw its clients. Used after uploads that were deferred while the pane was hidden: tmux
+ * already drew the placeholder cells when the pane became visible, and iTerm2 does not redraw
+ * placeholder cells that arrived before their image.
+ */
+export function redrawTmuxClients(): void {
+	if (isUnderTmux()) runTmux("refresh-client");
+}
+
+/**
+ * Queue all Kitty placeholder uploads again before drawing on the main screen after the alternate
+ * screen, outside tmux: kitty keeps separate image stores for the two screens. Under tmux the outer
+ * terminal never switches screens, so nothing is needed.
+ */
+export function prepareKittyPlaceholderUploadsForMainScreen(): void {
+	if (getCapabilities().images === "kitty-placeholders" && !isUnderTmux()) requeueKittyPlaceholderUploads();
+}
+
 /** The tmux client that received the placeholder uploads so far. */
 let uploadTmuxClientId: string | undefined;
 

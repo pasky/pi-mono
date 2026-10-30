@@ -64,6 +64,8 @@ Pi picks an image protocol from what tmux reports about the attached terminal:
   set -g allow-passthrough on
   ```
 
+  With `on`, tmux drops passthrough from panes that are not visible, so Pi holds the uploads of images produced in a background window until you switch to it. With `all`, they are sent right away.
+
 - **Sixel** otherwise, when tmux was built with sixel support and reports `sixel` for the client. tmux sends the whole image again on every redraw, which is slow over SSH.
 
 An image uploaded with placeholders lives in the terminal that was attached at the time. When you reattach from a terminal with a different size, Pi uploads its images again. After a reattach at the same size, earlier images show as blank cells until the next resize of the terminal.

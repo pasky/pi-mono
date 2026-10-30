@@ -16,7 +16,9 @@ import {
 	setCellDimensions,
 	terminalSupportsKittyPlaceholders,
 } from "../src/terminal-image.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 import { visibleWidth } from "../src/utils.ts";
+import { VirtualTerminal } from "./virtual-terminal.ts";
 
 const PLACEHOLDER = "\u{10EEEE}";
 // The first row/column diacritics: 0, 1, 2.
@@ -145,6 +147,21 @@ describe("Kitty placeholder uploads", () => {
 		assert.ok(takePendingKittyPlaceholderUploads().includes("i=5"));
 	});
 
+	it("never evicts an upload before it was sent", () => {
+		resetKittyPlaceholderUploads({ maxRetainedChars: 100 });
+		for (let imageId = 1; imageId <= 3; imageId++) {
+			registerKittyPlaceholderUpload("A".repeat(80), { ...options, imageId });
+		}
+		const sent = takePendingKittyPlaceholderUploads();
+		for (let imageId = 1; imageId <= 3; imageId++) assert.ok(sent.includes(`i=${imageId},`));
+		// Once sent, older uploads are evicted to the limit and are not resent to a new terminal.
+		registerKittyPlaceholderUpload("A".repeat(80), { ...options, imageId: 4 });
+		takePendingKittyPlaceholderUploads();
+		requeueKittyPlaceholderUploads();
+		const resent = takePendingKittyPlaceholderUploads();
+		assert.deepStrictEqual(resent.match(/i=\d+/g), ["i=4"]);
+	});
+
 	it("uploads again when the size or data changes", () => {
 		registerKittyPlaceholderUpload("AAAA", options);
 		takePendingKittyPlaceholderUploads();
@@ -155,19 +172,50 @@ describe("Kitty placeholder uploads", () => {
 	});
 });
 
-describe("Image with Kitty placeholders", () => {
+describe("Image with Kitty placeholders outside tmux", () => {
 	let savedTmux: string | undefined;
+	let savedTerm: string | undefined;
 	beforeEach(() => {
 		savedTmux = process.env.TMUX;
+		savedTerm = process.env.TERM;
 		delete process.env.TMUX;
+		process.env.TERM = "xterm-kitty";
 		resetKittyPlaceholderUploads();
 		setCellDimensions({ widthPx: 10, heightPx: 20 });
 		setCapabilities({ images: "kitty-placeholders", trueColor: true, hyperlinks: false });
 	});
 	afterEach(() => {
 		if (savedTmux !== undefined) process.env.TMUX = savedTmux;
+		if (savedTerm === undefined) delete process.env.TERM;
+		else process.env.TERM = savedTerm;
 		resetKittyPlaceholderUploads();
 		resetCapabilitiesCache();
+	});
+
+	it("uploads again into the main screen when the fullscreen TUI exits", async () => {
+		// kitty keeps separate image stores for the main and alternate screens.
+		const written: string[] = [];
+		const terminal = new (class extends VirtualTerminal {
+			override write(data: string): void {
+				written.push(data);
+				super.write(data);
+			}
+		})(40, 10);
+		const tui = new TuiAltScreen(terminal);
+		const image = new Image(PNG, "image/png", { fallbackColor: (text) => text }, { maxWidthCells: 4 });
+		tui.addChild(image);
+		tui.start();
+		await terminal.waitForRender();
+		const upload = `U=1,i=${image.getImageId()},`;
+		const writes = () => written.join("");
+		const beforeStop = writes();
+		assert.strictEqual(beforeStop.split(upload).length, 2);
+		tui.stop();
+		const exitOutput = writes().slice(beforeStop.length);
+		const exitAltScreen = exitOutput.indexOf("\x1b[?1049l");
+		assert.ok(exitAltScreen >= 0);
+		assert.ok(exitOutput.indexOf(upload) > exitAltScreen);
+		assert.ok(exitOutput.indexOf(upload) < exitOutput.indexOf(PLACEHOLDER));
 	});
 
 	it("renders text rows and queues one upload", () => {
