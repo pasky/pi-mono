@@ -612,6 +612,8 @@ export class InteractiveMode {
 	private activeWorkingIndicatorEmbedded = false;
 	private readonly idleStatus = new IdleStatus();
 	private workingMessage: string | undefined = undefined;
+	// Last title written to the terminal, re-emitted after suspend/resume.
+	private terminalTitle: string | undefined = undefined;
 	private workingVisible = true;
 	private workingIndicatorOptions: WorkingIndicatorOptions | undefined = undefined;
 	private readonly defaultWorkingMessage = "Working";
@@ -1307,10 +1309,15 @@ export class InteractiveMode {
 		const cwdBasename = path.basename(this.sessionManager.getCwd());
 		const sessionName = this.sessionManager.getSessionName();
 		if (sessionName) {
-			this.ui.terminal.setTitle(`${APP_TITLE} - ${sessionName} - ${cwdBasename}`);
+			this.setTerminalTitle(`${APP_TITLE} - ${sessionName} - ${cwdBasename}`);
 		} else {
-			this.ui.terminal.setTitle(`${APP_TITLE} - ${cwdBasename}`);
+			this.setTerminalTitle(`${APP_TITLE} - ${cwdBasename}`);
 		}
+	}
+
+	private setTerminalTitle(title: string): void {
+		this.terminalTitle = title;
+		this.ui.terminal.setTitle(title);
 	}
 
 	/**
@@ -2911,7 +2918,7 @@ export class InteractiveMode {
 			setWidget: (key, content, options) => this.setExtensionWidget(key, content, options),
 			setFooter: (factory) => this.setExtensionFooter(factory),
 			setHeader: (factory) => this.setExtensionHeader(factory),
-			setTitle: (title) => this.ui.terminal.setTitle(title),
+			setTitle: (title) => this.setTerminalTitle(title),
 			custom: (factory, options) => this.showExtensionCustom(factory, options),
 			pasteToEditor: (text) => {
 				this.editor.handleInput(`\x1b[200~${text}\x1b[201~`);
@@ -4796,6 +4803,10 @@ export class InteractiveMode {
 			process.removeListener("SIGINT", ignoreSigint);
 			this.ui.start();
 			this.programResume?.reportAgain();
+			// The shell prompt usually overwrote the title while we were suspended.
+			if (this.terminalTitle !== undefined) {
+				this.ui.terminal.setTitle(this.terminalTitle);
+			}
 			this.ui.requestRender(true);
 		});
 

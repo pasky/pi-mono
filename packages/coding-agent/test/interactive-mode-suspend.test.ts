@@ -5,10 +5,12 @@ type FakeUi = {
 	start: () => void;
 	stop: () => void;
 	requestRender: (force?: boolean) => void;
+	terminal?: { setTitle: (title: string) => void };
 };
 
 type HandleCtrlZThis = {
 	ui: FakeUi;
+	terminalTitle?: string;
 };
 
 type ProcessSignalHandler = () => void;
@@ -63,12 +65,14 @@ describe("InteractiveMode.handleCtrlZ", () => {
 	});
 
 	test("keeps the process alive while suspended and restores the TUI on SIGCONT", () => {
+		const setTitle = vi.fn();
 		const ui: FakeUi = {
 			start: vi.fn(),
 			stop: vi.fn(),
 			requestRender: vi.fn(),
+			terminal: { setTitle },
 		};
-		const context: HandleCtrlZThis = { ui };
+		const context: HandleCtrlZThis = { ui, terminalTitle: "pi - my session - repo" };
 		const keepAliveHandle = setTimeout(() => undefined, 0);
 		clearTimeout(keepAliveHandle);
 
@@ -104,11 +108,15 @@ describe("InteractiveMode.handleCtrlZ", () => {
 		expect(sigintHandler).toBeDefined();
 		expect(sigcontHandler).toBeDefined();
 
+		expect(setTitle).not.toHaveBeenCalled();
+
 		sigcontHandler?.();
 
 		expect(clearIntervalSpy).toHaveBeenCalledWith(keepAliveHandle);
 		expect(removeListenerSpy).toHaveBeenCalledWith("SIGINT", sigintHandler);
 		expect(ui.start).toHaveBeenCalledTimes(1);
+		// The shell prompt overwrites the terminal title while suspended.
+		expect(setTitle).toHaveBeenCalledWith("pi - my session - repo");
 		expect(ui.requestRender).toHaveBeenCalledWith(true);
 	});
 
