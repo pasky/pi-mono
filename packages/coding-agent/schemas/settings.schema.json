@@ -438,6 +438,10 @@
             },
             {
               "type": "string",
+              "const": "kitty-placeholders"
+            },
+            {
+              "type": "string",
               "const": "iterm2"
             },
             {

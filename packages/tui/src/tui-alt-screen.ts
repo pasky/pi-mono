@@ -28,6 +28,7 @@ import {
 	getKittyImagePlacementRows,
 	type ImageProtocol,
 	isImageLine,
+	prepareKittyPlaceholderUploadsForMainScreen,
 	setCapabilities,
 	type TerminalCapabilities,
 } from "./terminal-image.ts";
@@ -423,7 +424,10 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 			this.lastDocument = this.applyLineResets(documentLines.map((line) => line.replaceAll(CURSOR_MARKER, ""))).map(
 				(line) => (isImageLine(line) || visibleWidth(line) <= width ? line : sliceByColumn(line, 0, width, true)),
 			);
-			let buffer = `${BEGIN_SYNCHRONIZED_OUTPUT}${EXIT_ALT_SCREEN}${DISABLE_AUTOWRAP}`;
+			// Uploads go after leaving the alternate screen: outside tmux, kitty keeps a separate image store
+			// per screen, so the main screen needs its own copy of every image in the dump.
+			prepareKittyPlaceholderUploadsForMainScreen();
+			let buffer = `${BEGIN_SYNCHRONIZED_OUTPUT}${EXIT_ALT_SCREEN}${this.takeImageUploads()}${DISABLE_AUTOWRAP}`;
 			for (let row = 0; row < this.lastDocument.length; row++) {
 				if (row > 0) buffer += "\r\n";
 				buffer += `\r\x1b[2K${this.lastDocument[row] ?? ""}`;
@@ -1755,7 +1759,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 				? this.prepareKittyScreen(screen)
 				: { lines: screen, evictedImageDeletion: "" };
 
-		let buffer = BEGIN_SYNCHRONIZED_OUTPUT;
+		let buffer = `${this.takeImageUploads()}${BEGIN_SYNCHRONIZED_OUTPUT}`;
 		if (fullRedraw) {
 			this.fullRedrawCount += 1;
 			if (this.imageProtocol === "kitty" && hadUploadedKittyImages) {

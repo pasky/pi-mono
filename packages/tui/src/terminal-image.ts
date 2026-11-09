@@ -3,9 +3,22 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { TerminalColorMode } from "./colors.ts";
+import {
+	allocateKittyPlaceholderImageId,
+	MAX_KITTY_PLACEHOLDER_CELLS,
+	registerKittyPlaceholderUpload,
+	renderKittyPlaceholderRows,
+	requeueKittyPlaceholderUploads,
+} from "./kitty-placeholders.ts";
 import { visibleWidth } from "./utils.ts";
 
-export type ImageProtocol = "kitty" | "iterm2" | null;
+/**
+ * `kitty-placeholders` is the Kitty graphics protocol with Unicode placeholders: the image is uploaded once,
+ * then drawn by ordinary text cells (U+10EEEE plus combining diacritics, image ID in the foreground color).
+ * Because the cells are plain text, multiplexers such as tmux scroll, clip, and redraw them like any other
+ * text; only the upload needs tmux passthrough.
+ */
+export type ImageProtocol = "kitty" | "kitty-placeholders" | "iterm2" | null;
 
 export interface TerminalCapabilities {
 	images: ImageProtocol;
@@ -47,28 +60,160 @@ export function setCellDimensions(dims: CellDimensions): void {
 	cellDimensions = dims;
 }
 
+interface TmuxClientInfo {
+	/** `client_termfeatures`, e.g. `RGB`, `hyperlinks`. */
+	features: string[];
+	/** `client_termtype`: the outer terminal's XTVERSION reply, e.g. `iTerm2 3.7.6` or `kitty(0.35.2)`. */
+	termtype: string;
+	/** The pane's `allow-passthrough` option: `on`, `all`, or `off`. */
+	passthrough: string;
+	/** Identifies the attached client, to notice a reattach from another terminal. */
+	clientId: string;
+}
+
+let cachedTmuxClientInfo: TmuxClientInfo | null = null;
+
+/** Query the tmux client attached to this pane. On any error returns empty fields. */
+function queryTmuxClientInfo(): TmuxClientInfo {
+	try {
+		const pane = process.env.TMUX_PANE;
+		const output = execSync(
+			`tmux display-message -p ${pane ? `-t '${pane}' ` : ""}'#{client_termfeatures}\t#{client_termtype}\t#{allow-passthrough}\t#{client_pid}:#{client_tty}'`,
+			{ encoding: "utf8", timeout: 250, stdio: ["ignore", "pipe", "ignore"] },
+		);
+		const [features = "", termtype = "", passthrough = "", clientId = ""] = output.trimEnd().split("\t");
+		return {
+			features: features.split(",").map((feature) => feature.trim()),
+			termtype: termtype.trim(),
+			passthrough: passthrough.trim(),
+			clientId: clientId.trim(),
+		};
+	} catch {
+		return { features: [], termtype: "", passthrough: "", clientId: "" };
+	}
+}
+
+function probeTmuxClientInfo(): TmuxClientInfo {
+	cachedTmuxClientInfo ??= queryTmuxClientInfo();
+	return cachedTmuxClientInfo;
+}
+
+function isUnderTmux(): boolean {
+	return Boolean(process.env.TMUX) || (process.env.TERM?.toLowerCase() ?? "").startsWith("tmux");
+}
+
+function runTmux(args: string): string | undefined {
+	try {
+		return execSync(`tmux ${args}`, { encoding: "utf8", timeout: 250, stdio: ["ignore", "pipe", "ignore"] });
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Whether Kitty placeholder uploads written now reach the terminal. With `allow-passthrough on` (rather
+ * than `all`), tmux forwards passthrough only to clients currently showing the pane and silently drops
+ * it otherwise, e.g. while pi works in a background window. On any error assumes the pane is visible.
+ */
+export function canSendKittyPlaceholderUploads(): boolean {
+	if (!isUnderTmux() || probeTmuxClientInfo().passthrough === "all") return true;
+	const pane = process.env.TMUX_PANE;
+	const output = runTmux(
+		`display-message -p ${pane ? `-t '${pane}' ` : ""}'#{window_active_clients},#{window_zoomed_flag},#{pane_active}'`,
+	);
+	const [clients, zoomed, active] = (output ?? "").trim().split(",");
+	if (!clients) return true;
+	return Number(clients) > 0 && (zoomed !== "1" || active === "1");
+}
+
+/**
+ * Make tmux redraw its clients. Used after uploads that were deferred while the pane was hidden: tmux
+ * already drew the placeholder cells when the pane became visible, and iTerm2 does not redraw
+ * placeholder cells that arrived before their image.
+ */
+export function redrawTmuxClients(): void {
+	if (isUnderTmux()) runTmux("refresh-client");
+}
+
+/**
+ * Queue all Kitty placeholder uploads again before drawing on the main screen after the alternate
+ * screen, outside tmux: kitty keeps separate image stores for the two screens. Under tmux the outer
+ * terminal never switches screens, so nothing is needed.
+ */
+export function prepareKittyPlaceholderUploadsForMainScreen(): void {
+	if (getCapabilities().images === "kitty-placeholders" && !isUnderTmux()) requeueKittyPlaceholderUploads();
+}
+
+/** The tmux client that received the placeholder uploads so far. */
+let uploadTmuxClientId: string | undefined;
+
+/**
+ * Queue all Kitty placeholder uploads again if a different tmux client is now attached: the new
+ * terminal's image store is empty, so its placeholder cells would draw nothing. Cheap enough to call on
+ * every terminal resize, which a reattach from a differently sized terminal triggers. Returns whether
+ * uploads were queued, so the caller can render to flush them.
+ */
+export function refreshKittyPlaceholderUploadsForTmuxClient(): boolean {
+	if (uploadTmuxClientId === undefined || getCapabilities().images !== "kitty-placeholders") return false;
+	const clientId = queryTmuxClientInfo().clientId;
+	if (!clientId || clientId === uploadTmuxClientId) return false;
+	uploadTmuxClientId = clientId;
+	return requeueKittyPlaceholderUploads();
+}
+
+function isVersionAtLeast(version: string, minimum: readonly number[]): boolean {
+	const parts = version.split(".").map((part) => Number.parseInt(part, 10));
+	for (let i = 0; i < minimum.length; i++) {
+		const part = parts[i] ?? 0;
+		if (!Number.isFinite(part)) return false;
+		if (part !== minimum[i]) return part > minimum[i];
+	}
+	return true;
+}
+
+/**
+ * Whether a terminal, identified by its XTVERSION reply (tmux's `client_termtype`), draws Kitty Unicode
+ * placeholders: kitty 0.28+, Ghostty, and iTerm2 3.7.3+ (earlier 3.7 releases drew nothing for image IDs
+ * that fit in three bytes, which are the IDs pi uses).
+ */
+export function terminalSupportsKittyPlaceholders(termtype: string): boolean {
+	const match = /^([A-Za-z][\w-]*)[\s(]+v?(\d+(?:\.\d+)*)/.exec(termtype.trim());
+	if (!match) return false;
+	const name = match[1].toLowerCase();
+	const version = match[2];
+	if (name === "kitty") return isVersionAtLeast(version, [0, 28]);
+	if (name === "ghostty") return true;
+	if (name === "iterm2") return isVersionAtLeast(version, [3, 7, 3]);
+	return false;
+}
+
+/**
+ * Checks whether Kitty Unicode placeholders can be used through tmux: the pane must allow passthrough for
+ * the upload, the client must accept 24-bit colors (the image ID travels in the foreground color, which
+ * tmux would otherwise quantize), and the outer terminal must draw placeholders.
+ */
+function probeTmuxKittyPlaceholders(): boolean {
+	const info = probeTmuxClientInfo();
+	return (
+		(info.passthrough === "on" || info.passthrough === "all") &&
+		info.features.includes("RGB") &&
+		terminalSupportsKittyPlaceholders(info.termtype)
+	);
+}
+
 /**
  * Checks whether the attached tmux client forwards OSC 8 hyperlinks to the
  * outer terminal. tmux only re-emits them when its `client_termfeatures` lists
  * `hyperlinks`, and strips them otherwise. On any error fallbacks `false`.
  */
 function probeTmuxHyperlinks(): boolean {
-	try {
-		const termfeatures = execSync("tmux display-message -p '#{client_termfeatures}'", {
-			encoding: "utf8",
-			timeout: 250,
-			stdio: ["ignore", "pipe", "ignore"],
-		});
-		return termfeatures
-			.split(",")
-			.map((feature) => feature.trim())
-			.includes("hyperlinks");
-	} catch {
-		return false;
-	}
+	return probeTmuxClientInfo().features.includes("hyperlinks");
 }
 
-function detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink: () => boolean): TerminalCapabilities {
+function detectCapabilitiesFromEnvironment(
+	tmuxForwardsHyperlink: () => boolean,
+	tmuxSupportsKittyPlaceholders: () => boolean,
+): TerminalCapabilities {
 	const termProgram = process.env.TERM_PROGRAM?.toLowerCase() || "";
 	const terminalEmulator = process.env.TERMINAL_EMULATOR?.toLowerCase() || "";
 	const term = process.env.TERM?.toLowerCase() || "";
@@ -77,9 +222,18 @@ function detectCapabilitiesFromEnvironment(tmuxForwardsHyperlink: () => boolean)
 	const isWindowsConsole = process.platform === "win32";
 
 	// Emit OSC 8 hyperlinks only when tmux confirms it forwards.
-	// Image protocols are unreliable under tmux, so leave `images: null`.
+	//
+	// Images: plain kitty and iTerm2 placements are unusable here, since tmux
+	// passes those escapes through without understanding them, leaving the image
+	// in a layer the TUI's line diff cannot erase (see #4208). Kitty Unicode
+	// placeholders work: the image is uploaded once via passthrough and drawn by
+	// text cells that tmux stores, scrolls, and redraws like any text.
 	if (process.env.TMUX || term.startsWith("tmux")) {
-		return { images: null, trueColor: hasTrueColorHint, hyperlinks: tmuxForwardsHyperlink() };
+		return {
+			images: tmuxSupportsKittyPlaceholders() ? "kitty-placeholders" : null,
+			trueColor: hasTrueColorHint,
+			hyperlinks: tmuxForwardsHyperlink(),
+		};
 	}
 
 	// screen does not forward OSC 8 hyperlinks, so keep them off there. It also drops 24-bit color
@@ -160,14 +314,18 @@ function parseBooleanCapabilityOverride(value: string | undefined): boolean | un
 	return value === "1" ? true : value === "0" ? false : undefined;
 }
 
-export function detectCapabilities(tmuxForwardsHyperlink: () => boolean = probeTmuxHyperlinks): TerminalCapabilities {
+export function detectCapabilities(
+	tmuxForwardsHyperlink: () => boolean = probeTmuxHyperlinks,
+	tmuxSupportsKittyPlaceholders: () => boolean = probeTmuxKittyPlaceholders,
+): TerminalCapabilities {
 	const hyperlinks = parseBooleanCapabilityOverride(process.env.PI_HYPERLINKS);
 	const detected = detectCapabilitiesFromEnvironment(
 		hyperlinks === undefined ? tmuxForwardsHyperlink : () => hyperlinks,
+		tmuxSupportsKittyPlaceholders,
 	);
 	const imageProtocol = process.env.PI_IMAGE_PROTOCOL?.toLowerCase();
 	const images =
-		imageProtocol === "kitty" || imageProtocol === "iterm2"
+		imageProtocol === "kitty" || imageProtocol === "kitty-placeholders" || imageProtocol === "iterm2"
 			? imageProtocol
 			: imageProtocol === "none" || imageProtocol === "0"
 				? null
@@ -198,6 +356,7 @@ export function getTerminalColorMode(capabilities: TerminalCapabilities = getCap
 
 export function resetCapabilitiesCache(): void {
 	cachedCapabilities = null;
+	cachedTmuxClientInfo = null;
 }
 
 /** Override selected auto-detected capabilities. */
@@ -747,7 +906,14 @@ export function renderImage(
 	base64Data: string,
 	imageDimensions: ImageDimensions,
 	options: ImageRenderOptions = {},
-): { sequence: string; columns: number; rows: number; imageId?: number } | null {
+): {
+	sequence: string;
+	columns: number;
+	rows: number;
+	imageId?: number;
+	/** Complete text lines for the image, when the protocol draws it with text (Kitty placeholders). */
+	lines?: string[];
+} | null {
 	const caps = getCapabilities();
 
 	if (!caps.images) {
@@ -761,8 +927,18 @@ export function renderImage(
 		maxWidth,
 		options.maxHeightCells,
 		getCellDimensions(),
-		caps.images === "kitty",
+		caps.images === "kitty" || caps.images === "kitty-placeholders",
 	);
+
+	if (caps.images === "kitty-placeholders") {
+		const imageId = options.imageId ?? allocateKittyPlaceholderImageId();
+		const columns = Math.min(size.columns, MAX_KITTY_PLACEHOLDER_CELLS);
+		const rows = Math.min(size.rows, MAX_KITTY_PLACEHOLDER_CELLS);
+		const tmuxPassthrough = isUnderTmux();
+		if (tmuxPassthrough) uploadTmuxClientId ??= probeTmuxClientInfo().clientId;
+		registerKittyPlaceholderUpload(base64Data, { imageId, columns, rows, tmuxPassthrough });
+		return { sequence: "", columns, rows, imageId, lines: renderKittyPlaceholderRows(imageId, columns, rows) };
+	}
 
 	if (caps.images === "kitty") {
 		if (options.imageId !== undefined) {

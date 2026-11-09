@@ -54,6 +54,26 @@ Pi supports the xterm `modifyOtherKeys` format used by these versions. Restart t
 
 For older versions, upgrade tmux or use Pi outside tmux rather than relying on modified Enter shortcuts.
 
+## Show inline images
+
+Pi shows images with Kitty Unicode placeholders when the outer terminal is kitty 0.28 or newer, Ghostty, or iTerm2 3.7.3 or newer, tmux reports `RGB` for the client, and passthrough is allowed. Pi uploads each image once through tmux passthrough, then draws it with text cells, so images scroll, stay in the scrollback, and redraw without being sent again. Allow passthrough with:
+
+```tmux
+set -g allow-passthrough on
+```
+
+With `on`, tmux drops passthrough from panes that are not visible, so Pi holds the uploads of images produced in a background window until you switch to it. With `all`, they are sent right away.
+
+An image uploaded with placeholders lives in the terminal that was attached at the time. When you reattach from a terminal with a different size, Pi uploads its images again. After a reattach at the same size, earlier images show as blank cells until the next resize of the terminal.
+
+Check what tmux reports with:
+
+```bash
+tmux display-message -p '#{client_termtype} #{client_termfeatures} #{allow-passthrough}'
+```
+
+Override detection with `PI_IMAGE_PROTOCOL=kitty-placeholders` or `none`.
+
 ## Known issues
 
 | Issue | Affects | Remedy |

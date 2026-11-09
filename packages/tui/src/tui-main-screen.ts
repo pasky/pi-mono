@@ -366,6 +366,8 @@ export class TuiMainScreen extends TuiBase implements TUI {
 
 		const frame = this.prepareFrame(width, height);
 		const { lines: newLines, cursorPos } = frame;
+		const imageUploads = this.takeImageUploads();
+		if (imageUploads) this.terminal.write(imageUploads);
 
 		// Helper to clear scrollback and viewport and render all new lines
 		const fullRender = (clear: boolean): void => {

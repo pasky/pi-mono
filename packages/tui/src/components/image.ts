@@ -1,3 +1,4 @@
+import { allocateKittyPlaceholderImageId } from "../kitty-placeholders.ts";
 import {
 	allocateImageId,
 	getCapabilities,
@@ -103,7 +104,7 @@ export class Image implements Component {
 		const caps = getCapabilities();
 		let data: string | null = this.base64Data;
 		let dimensions = this.dimensions;
-		if (caps.images === "kitty" && this.mimeType !== "image/png") {
+		if ((caps.images === "kitty" || caps.images === "kitty-placeholders") && this.mimeType !== "image/png") {
 			this.pngData ??= toPng(this.base64Data, this.mimeType) ?? undefined;
 			data = this.pngData ?? null;
 			// Conversion may apply EXIF rotation, so prefer the PNG's own dimensions.
@@ -114,6 +115,8 @@ export class Image implements Component {
 		if (caps.images && data) {
 			if (caps.images === "kitty" && this.imageId === undefined) {
 				this.imageId = allocateImageId();
+			} else if (caps.images === "kitty-placeholders" && this.imageId === undefined) {
+				this.imageId = allocateKittyPlaceholderImageId();
 			}
 			const result = renderImage(data, dimensions, {
 				maxWidthCells: maxWidth,
@@ -128,7 +131,10 @@ export class Image implements Component {
 					this.imageId = result.imageId;
 				}
 
-				if (caps.images === "kitty") {
+				if (result.lines) {
+					// Kitty placeholders: the image is drawn by ordinary text cells.
+					lines = result.lines;
+				} else if (caps.images === "kitty") {
 					// For Kitty: C=1 prevents cursor movement.
 					// Don't need the cursor movement.
 					lines = [result.sequence];

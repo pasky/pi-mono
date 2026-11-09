@@ -287,7 +287,10 @@ describe("detectCapabilities", () => {
 
 	it("enables hyperlinks under tmux when the client forwards them", () => {
 		withEnv({ TMUX: "/tmp/tmux-1000/default,1234,0", TERM_PROGRAM: "ghostty" }, () => {
-			const caps = detectCapabilities(() => true);
+			const caps = detectCapabilities(
+				() => true,
+				() => false,
+			);
 			assert.strictEqual(caps.hyperlinks, true);
 			assert.strictEqual(caps.images, null);
 		});
@@ -295,7 +298,10 @@ describe("detectCapabilities", () => {
 
 	it("disables hyperlinks under tmux when the client does not forward them", () => {
 		withEnv({ TMUX: "/tmp/tmux-1000/default,1234,0", TERM_PROGRAM: "ghostty" }, () => {
-			const caps = detectCapabilities(() => false);
+			const caps = detectCapabilities(
+				() => false,
+				() => false,
+			);
 			assert.strictEqual(caps.hyperlinks, false);
 			assert.strictEqual(caps.images, null);
 		});
@@ -303,11 +309,17 @@ describe("detectCapabilities", () => {
 
 	it("checks tmux capability when TERM starts with 'tmux'", () => {
 		withEnv({ TERM: "tmux-256color", TERM_PROGRAM: "iterm.app" }, () => {
-			const caps = detectCapabilities(() => true);
+			const caps = detectCapabilities(
+				() => true,
+				() => false,
+			);
 			assert.strictEqual(caps.hyperlinks, true);
 			assert.strictEqual(caps.images, null);
 
-			const caps2 = detectCapabilities(() => false);
+			const caps2 = detectCapabilities(
+				() => false,
+				() => false,
+			);
 			assert.strictEqual(caps2.hyperlinks, false);
 		});
 	});
@@ -437,7 +449,10 @@ describe("detectCapabilities", () => {
 				TERM: "tmux-256color",
 			},
 			() => {
-				const caps = detectCapabilities(() => true);
+				const caps = detectCapabilities(
+					() => true,
+					() => false,
+				);
 				assert.strictEqual(caps.images, null);
 				assert.strictEqual(caps.hyperlinks, true);
 			},
@@ -493,7 +508,10 @@ describe("detectCapabilities", () => {
 
 	it("does not inherit Windows Terminal truecolor through tmux", () => {
 		withEnv({ WT_SESSION: "session", TMUX: "/tmp/tmux-1000/default,1234,0", TERM: "tmux-256color" }, () => {
-			const caps = detectCapabilities(() => false);
+			const caps = detectCapabilities(
+				() => false,
+				() => false,
+			);
 			assert.strictEqual(caps.trueColor, false);
 			assert.strictEqual(caps.hyperlinks, false);
 			assert.strictEqual(caps.images, null);
@@ -502,7 +520,10 @@ describe("detectCapabilities", () => {
 
 	it("trusts explicit truecolor hints through tmux", () => {
 		withEnv({ COLORTERM: "truecolor", TMUX: "/tmp/tmux-1000/default,1234,0", TERM: "tmux-256color" }, () => {
-			const caps = detectCapabilities(() => false);
+			const caps = detectCapabilities(
+				() => false,
+				() => false,
+			);
 			assert.strictEqual(caps.trueColor, true);
 			assert.strictEqual(caps.hyperlinks, false);
 			assert.strictEqual(caps.images, null);
@@ -511,7 +532,13 @@ describe("detectCapabilities", () => {
 
 	it("detects truecolor from direct-color TERM values", () => {
 		withEnv({ TERM: "xterm-direct" }, () => {
-			assert.strictEqual(detectCapabilities(() => false).trueColor, true);
+			assert.strictEqual(
+				detectCapabilities(
+					() => false,
+					() => false,
+				).trueColor,
+				true,
+			);
 		});
 	});
 });
