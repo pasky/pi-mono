@@ -687,7 +687,7 @@ Supported formats: PNG, JPEG, GIF, WebP. Dimensions are parsed from the image he
 
 #### Alternate-screen image compatibility
 
-`TuiAltScreen` supports inline images and partial viewport cropping in terminals that implement the Kitty graphics protocol, including Kitty and Ghostty. iTerm2's inline-image protocol does not provide operations to delete an existing placement or crop its source while scrolling. To prevent stale images from remaining over repainted content, `TuiAltScreen` renders image components as text placeholders in iTerm2. `TuiMainScreen` continues to render iTerm2 inline images normally.
+`TuiAltScreen` supports inline images and partial viewport cropping in terminals that implement the Kitty graphics protocol, including Kitty and Ghostty. iTerm2's inline-image protocol does not provide operations to delete an existing placement or crop its source while scrolling. To prevent stale images from remaining over repainted content, `TuiAltScreen` renders image components as text placeholders with that protocol. iTerm2 3.6.6 and newer is detected as a Kitty graphics terminal, so this applies only to older versions. `TuiMainScreen` continues to render iTerm2 inline images normally.
 
 ## Autocomplete
 

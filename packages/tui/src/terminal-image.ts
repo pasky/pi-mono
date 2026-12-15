@@ -277,8 +277,11 @@ function detectCapabilitiesFromEnvironment(
 		return { images: "kitty", trueColor: true, hyperlinks: true };
 	}
 
+	// iTerm2 3.6 added the Kitty graphics protocol and fixed bugs that prevented display up to 3.6.5.
+	// Prefer it there: TuiAltScreen cannot delete or crop iTerm2 inline images, so it shows those as text.
 	if (process.env.ITERM_SESSION_ID || termProgram === "iterm.app") {
-		return { images: "iterm2", trueColor: true, hyperlinks: true };
+		const kitty = termProgram === "iterm.app" && isVersionAtLeast(process.env.TERM_PROGRAM_VERSION ?? "", [3, 6, 6]);
+		return { images: kitty ? "kitty" : "iterm2", trueColor: true, hyperlinks: true };
 	}
 
 	if (process.env.WT_SESSION) {

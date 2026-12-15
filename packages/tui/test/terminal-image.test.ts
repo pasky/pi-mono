@@ -35,6 +35,7 @@ import { visibleWidth } from "../src/utils.ts";
 const ENV_KEYS = [
 	"TERM",
 	"TERM_PROGRAM",
+	"TERM_PROGRAM_VERSION",
 	"ORCA_IMAGE_PROTOCOL",
 	"TERMINAL_EMULATOR",
 	"COLORTERM",
@@ -457,6 +458,19 @@ describe("detectCapabilities", () => {
 				assert.strictEqual(caps.hyperlinks, true);
 			},
 		);
+	});
+
+	it("uses the Kitty protocol on iTerm2 3.6.6+ and its own protocol before", () => {
+		for (const [version, images] of [
+			["3.6.6", "kitty"],
+			["3.7.9", "kitty"],
+			["3.6.5", "iterm2"],
+			[undefined, "iterm2"],
+		] as const) {
+			withEnv({ TERM_PROGRAM: "iTerm.app", TERM_PROGRAM_VERSION: version }, () => {
+				assert.strictEqual(detectCapabilities().images, images, `version ${version}`);
+			});
+		}
 	});
 
 	it("enables hyperlinks for iTerm2", () => {
