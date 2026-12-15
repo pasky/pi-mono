@@ -279,8 +279,15 @@ function detectCapabilitiesFromEnvironment(
 
 	// iTerm2 3.6 added the Kitty graphics protocol and fixed bugs that prevented display up to 3.6.5.
 	// Prefer it there: TuiAltScreen cannot delete or crop iTerm2 inline images, so it shows those as text.
-	if (process.env.ITERM_SESSION_ID || termProgram === "iterm.app") {
-		const kitty = termProgram === "iterm.app" && isVersionAtLeast(process.env.TERM_PROGRAM_VERSION ?? "", [3, 6, 6]);
+	// Over ssh only LC_TERMINAL and LC_TERMINAL_VERSION arrive (macOS ssh sends LC_* by default).
+	const lcTerminalIsITerm = process.env.LC_TERMINAL === "iTerm2";
+	if (process.env.ITERM_SESSION_ID || termProgram === "iterm.app" || lcTerminalIsITerm) {
+		const version = lcTerminalIsITerm
+			? process.env.LC_TERMINAL_VERSION
+			: termProgram === "iterm.app"
+				? process.env.TERM_PROGRAM_VERSION
+				: undefined;
+		const kitty = isVersionAtLeast(version ?? "", [3, 6, 6]);
 		return { images: kitty ? "kitty" : "iterm2", trueColor: true, hyperlinks: true };
 	}
 
@@ -336,18 +343,30 @@ export function detectCapabilities(
 	const trueColor = parseBooleanCapabilityOverride(process.env.PI_TRUE_COLOR);
 	return {
 		...detected,
-		...(images !== undefined ? { images } : {}),
+		...(images !== undefined ? { images: forcedImageProtocol(images, tmuxSupportsKittyPlaceholders) } : {}),
 		...(trueColor !== undefined ? { trueColor } : {}),
 		...(hyperlinks !== undefined ? { hyperlinks } : {}),
 	};
 }
 
+/**
+ * Adapt a forced image protocol to tmux. Plain Kitty escapes are not wrapped in passthrough, so tmux
+ * drops them and a forced `kitty` only reserves blank rows; use placeholders instead when the outer
+ * terminal draws them, else no images. One `kitty` setting then serves a terminal both directly and
+ * inside tmux.
+ */
+function forcedImageProtocol(images: ImageProtocol, tmuxSupportsKittyPlaceholders: () => boolean): ImageProtocol {
+	if (images !== "kitty" || !isUnderTmux()) return images;
+	return tmuxSupportsKittyPlaceholders() ? "kitty-placeholders" : null;
+}
+
 export function getCapabilities(): TerminalCapabilities {
 	if (!cachedCapabilities) {
-		const hyperlinks = capabilityOverrides.hyperlinks;
+		const { hyperlinks, images } = capabilityOverrides;
 		cachedCapabilities = {
 			...detectCapabilities(hyperlinks === undefined ? undefined : () => hyperlinks),
 			...capabilityOverrides,
+			...(images !== undefined ? { images: forcedImageProtocol(images, probeTmuxKittyPlaceholders) } : {}),
 		};
 	}
 	return cachedCapabilities;

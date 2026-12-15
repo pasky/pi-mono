@@ -36,6 +36,8 @@ const ENV_KEYS = [
 	"TERM",
 	"TERM_PROGRAM",
 	"TERM_PROGRAM_VERSION",
+	"LC_TERMINAL",
+	"LC_TERMINAL_VERSION",
 	"ORCA_IMAGE_PROTOCOL",
 	"TERMINAL_EMULATOR",
 	"COLORTERM",
@@ -276,14 +278,31 @@ describe("detectCapabilities", () => {
 		const caps = withEnv(
 			{ TMUX: "/tmp/tmux-1000/default,1234,0", PI_HYPERLINKS: "1", PI_IMAGE_PROTOCOL: "kitty" },
 			() =>
-				detectCapabilities(() => {
-					probed = true;
-					return false;
-				}),
+				detectCapabilities(
+					() => {
+						probed = true;
+						return false;
+					},
+					() => true,
+				),
 		);
 		assert.strictEqual(probed, false);
 		assert.strictEqual(caps.hyperlinks, true);
-		assert.strictEqual(caps.images, "kitty");
+	});
+
+	it("turns a forced kitty protocol into placeholders under tmux, or no images without support", () => {
+		withEnv({ TMUX: "/tmp/tmux-1000/default,1234,0", PI_IMAGE_PROTOCOL: "kitty" }, () => {
+			const supported = detectCapabilities(
+				() => false,
+				() => true,
+			);
+			assert.strictEqual(supported.images, "kitty-placeholders");
+			const unsupported = detectCapabilities(
+				() => false,
+				() => false,
+			);
+			assert.strictEqual(unsupported.images, null);
+		});
 	});
 
 	it("enables hyperlinks under tmux when the client forwards them", () => {
@@ -471,6 +490,12 @@ describe("detectCapabilities", () => {
 				assert.strictEqual(detectCapabilities().images, images, `version ${version}`);
 			});
 		}
+	});
+
+	it("detects iTerm2 over ssh from LC_TERMINAL", () => {
+		withEnv({ TERM: "xterm-256color", LC_TERMINAL: "iTerm2", LC_TERMINAL_VERSION: "3.7.6" }, () => {
+			assert.deepStrictEqual(detectCapabilities(), { images: "kitty", trueColor: true, hyperlinks: true });
+		});
 	});
 
 	it("enables hyperlinks for iTerm2", () => {
